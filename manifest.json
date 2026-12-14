@@ -1,0 +1,13 @@
+{
+  "name": "우리 아이 용돈기입장",
+  "short_name": "용돈기입장",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fff6e9",
+  "theme_color": "#ff8a3d",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
