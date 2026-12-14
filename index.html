@@ -65,9 +65,15 @@ input,select{font:inherit;font-size:16px;border:1.5px solid var(--line);border-r
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:999px;font-size:15px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90%;text-align:center}
 #toast.show{opacity:1}
 details summary{cursor:pointer;color:var(--sub);font-size:14px;padding:4px 0}
+body.locked .wrap{display:none}
+.overlay{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;z-index:10}
+.login-card{background:#fff;border-radius:18px;padding:26px 20px;width:100%;max-width:340px;text-align:center;box-shadow:0 2px 10px rgba(120,80,40,.08);display:grid;gap:10px}
+.login-card h2{font-size:20px;margin:4px 0}
+.login-sub{margin:0;color:var(--sub);font-size:14px}
+.login-msg{min-height:20px;color:var(--out);font-size:14px;margin:0}
 </style>
 </head>
-<body>
+<body class="locked">
 <div class="wrap">
   <h1>📒 우리 아이 용돈기입장</h1>
 
@@ -129,13 +135,45 @@ details summary{cursor:pointer;color:var(--sub);font-size:14px;padding:4px 0}
           <button class="ghost" id="exportBtn">백업 만들기</button>
           <button class="ghost" id="importBtn">불러오기</button>
         </div>
+        <button class="ghost" id="logoutBtn">로그아웃</button>
       </div>
     </details>
   </div>
 </div>
 <div id="toast"></div>
 
-<script>
+<div id="loginOverlay" class="overlay">
+  <div class="login-card">
+    <div style="font-size:40px">📒</div>
+    <h2>우리 아이 용돈기입장</h2>
+    <p class="login-sub">가족 공용 비밀번호를 입력하세요</p>
+    <input id="loginPw" type="password" placeholder="공통 비밀번호" autocomplete="current-password">
+    <button class="primary" id="loginBtn">로그인</button>
+    <p id="loginMsg" class="login-msg"></p>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { initializeFirestore, persistentLocalCache, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyD_JxjPqyGkW5wPYU-U2-JPsXxDMFP3KL0",
+  authDomain: "kid-ledger-78ee4.firebaseapp.com",
+  projectId: "kid-ledger-78ee4",
+  storageBucket: "kid-ledger-78ee4.firebasestorage.app",
+  messagingSenderId: "19476647070",
+  appId: "1:19476647070:web:c62e1dac6371f84569bf8f"
+};
+const FAMILY_EMAIL = "family-ledger@example.com";
+
+const fbApp = initializeApp(firebaseConfig);
+const auth = getAuth(fbApp);
+const db = initializeFirestore(fbApp, { localCache: persistentLocalCache() });
+const ledgerRef = doc(db, 'ledger', 'main');
+const cloud = { ready: false, unsub: null };
+
 const KEY = 'kid-ledger-v2';
 const OLD_KEY = 'kid-ledger-v1';
 const NAMES = ['장아란', '장재원'];
@@ -169,9 +207,36 @@ let state = normalize(readKey(KEY)) || normalize(readKey(OLD_KEY)) || freshState
 const $ = id => document.getElementById(id);
 let type = 'in';
 
-function persist(){
+// 이 기기에 먼저 저장하고, 로그인된 상태이면 가족 공용 저장소에도 올립니다.
+function persistLocal(){
   try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
   catch(e){ toast('이 브라우저에는 저장할 수 없어요'); return false; }
+}
+function persist(){
+  persistLocal();
+  if (cloud.ready) saveCloud();
+  return true;
+}
+function saveCloud(){
+  setDoc(ledgerRef, { kids: state.kids, updatedAt: Date.now() })
+    .catch(() => toast('인터넷 연결을 확인해 주세요. 기록은 이 기기에 저장됐어요'));
+}
+function startSync(){
+  if (cloud.unsub) return;
+  cloud.unsub = onSnapshot(ledgerRef, snap => {
+    if (snap.exists()){
+      const remote = normalize({ kids: snap.data().kids, active: state.active });
+      if (remote){ state.kids = remote.kids; persistLocal(); render(); }
+    } else {
+      // 공용 저장소가 비어 있을 때만 이 기기의 기록을 처음 올립니다.
+      saveCloud();
+    }
+    cloud.ready = true;
+  }, err => toast('연결 오류: ' + err.code));
+}
+function stopSync(){
+  if (cloud.unsub) cloud.unsub();
+  cloud.unsub = null; cloud.ready = false;
 }
 function cur(){ return state.kids[state.active]; }
 function fmt(n){ return Math.round(n).toLocaleString('ko-KR') + '원'; }
@@ -353,6 +418,36 @@ if (window.matchMedia('(display-mode: standalone)').matches || navigator.standal
 if ('serviceWorker' in navigator){
   navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
+
+// 로그인
+async function doLogin(){
+  const pw = $('loginPw').value;
+  if (!pw){ $('loginMsg').textContent = '비밀번호를 입력해 주세요'; return; }
+  $('loginBtn').disabled = true; $('loginMsg').textContent = '확인 중...';
+  try { await signInWithEmailAndPassword(auth, FAMILY_EMAIL, pw); }
+  catch(e){
+    $('loginMsg').textContent = '비밀번호가 맞지 않아요';
+    $('loginBtn').disabled = false;
+  }
+}
+$('loginBtn').addEventListener('click', doLogin);
+$('loginPw').addEventListener('keydown', e=>{ if (e.key === 'Enter') doLogin(); });
+$('logoutBtn').addEventListener('click', ()=>{ signOut(auth); });
+
+onAuthStateChanged(auth, user => {
+  if (user){
+    document.body.classList.remove('locked');
+    $('loginOverlay').style.display = 'none';
+    $('loginPw').value = '';
+    startSync();
+  } else {
+    stopSync();
+    document.body.classList.add('locked');
+    $('loginOverlay').style.display = 'flex';
+    $('loginBtn').disabled = false;
+    $('loginMsg').textContent = '';
+  }
+});
 
 dp.value = today();
 showDate();
