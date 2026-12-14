@@ -1,6 +1,6 @@
 // 오프라인에서도 열리도록 파일을 저장합니다. 파일을 고친 뒤에는 CACHE 이름의 숫자를 올리세요.
-const CACHE = 'ledger-v1';
-const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'girl.png', 'boy.png'];
+const CACHE = 'ledger-v2';
+const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'girl.png', 'boy.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
